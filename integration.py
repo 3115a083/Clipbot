@@ -47,6 +47,27 @@ with tempfile.TemporaryDirectory() as d:
     for service in (server, proxy):
         threading.Thread(target=service.serve_forever, daemon=True).start()
 
+    import requests
+
+    with requests.Session() as session:
+        session.trust_env = False
+        assert (
+            session.head(
+                f"http://127.0.0.1:{proxy.server_port}/check-public",
+                headers={"X-Target-Host": "127.0.0.1"},
+                timeout=3,
+            ).status_code
+            == 403
+        )
+        assert (
+            session.head(
+                f"http://127.0.0.1:{proxy.server_port}/check-public",
+                headers={"X-Target-Host": "1.1.1.1"},
+                timeout=3,
+            ).status_code
+            == 204
+        )
+
     def dial(host, port):
         assert host == "media.example.org" and port == 80
         return socket.create_connection(server.server_address)

@@ -1,5 +1,5 @@
 x-base: &base
-  image: clipbot-local:0.1.0-beta
+  image: clipbot-local:0.1.1-beta
   build: https://github.com/3115a083/Clipbot.git#main
   pull_policy: build
   restart: unless-stopped
@@ -23,6 +23,10 @@ services:
     mem_limit: 2g
     cpus: 2
     environment:
+      DOWNLOAD_BACKEND: "${DOWNLOAD_BACKEND:-local}"
+      RETRIEVER_URL: "${RETRIEVER_URL:-http://retriever:8000}"
+      RETRIEVER_API_KEY: "${RETRIEVER_API_KEY:-}"
+      RETRIEVER_FALLBACK: "${RETRIEVER_FALLBACK:-true}"
       BOT_TOKEN: ${BOT_TOKEN:?Token fehlt}
       USERS: "${USERS:-}"
       MAX_SECONDS: "${MAX_SECONDS:-600}"

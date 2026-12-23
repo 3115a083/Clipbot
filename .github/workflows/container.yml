@@ -23,6 +23,7 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose -f compose.source.yaml config --quiet
+          docker compose -f compose.retriever.yaml config --quiet
       - name: Build and test as unprivileged user
         run: |
           docker build --pull -t clipbot:test .
