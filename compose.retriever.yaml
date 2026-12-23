@@ -1,0 +1,40 @@
+x-base: &base
+  image: ghcr.io/3115a083/clipbot:${CLIPBOT_TAG:-latest}
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+services:
+  gateway:
+    <<: *base
+    command: ["python", "-u", "gateway.py"]
+    networks: [private, internet]
+    mem_limit: 192m
+  clipbot:
+    <<: *base
+    networks: [private, retriever_link]
+    depends_on: [gateway]
+    tmpfs:
+      - /tmp:size=1024m,mode=1777,noexec,nosuid,nodev
+    mem_limit: 2g
+    cpus: 2
+    environment:
+      DOWNLOAD_BACKEND: "${DOWNLOAD_BACKEND:-retriever}"
+      RETRIEVER_URL: "${RETRIEVER_URL:-http://retriever:8000}"
+      RETRIEVER_API_KEY: "${RETRIEVER_API_KEY:-}"
+      RETRIEVER_FALLBACK: "${RETRIEVER_FALLBACK:-true}"
+      BOT_TOKEN: ${BOT_TOKEN:?Token fehlt}
+      USERS: "${USERS:-}"
+      MAX_SECONDS: "${MAX_SECONDS:-600}"
+      STAGING_CHAT: "${STAGING_CHAT:-}"
+      HTTPS_PROXY: http://gateway:8888
+      HTTP_PROXY: http://gateway:8888
+networks:
+  private:
+    internal: true
+  internet: {}
+  retriever_link:
+    external: true
+    name: clipbot-retriever

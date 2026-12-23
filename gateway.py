@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 
-def dial(host, port):
+def resolve_public(host, port):
     if port not in (80, 443) or not host or "%" in host:
         raise ValueError()
     records = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
@@ -21,7 +21,11 @@ def dial(host, port):
             or str(ip) == "168.63.129.16"
         ):
             raise ValueError()
-    for record in records:
+    return records
+
+
+def dial(host, port):
+    for record in resolve_public(host, port):
         sock = socket.socket()
         sock.settimeout(15)
         try:
@@ -58,6 +62,14 @@ class Gateway(BaseHTTPRequestHandler):
                     key.data.sendall(buf)
 
     def forward(self):
+        if self.command == "HEAD" and self.path == "/check-public":
+            try:
+                resolve_public(self.headers.get("X-Target-Host"), 443)
+            except (ValueError, OSError, UnicodeError):
+                return self.send_error(403)
+            self.send_response(204)
+            self.end_headers()
+            return
         try:
             dest = urlsplit(self.path)
             size = int(self.headers.get("Content-Length", 0))

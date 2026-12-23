@@ -5,3 +5,5 @@
 !gateway.py
 !integration.py
 !requirements.txt
+!retriever.py
+!test_retriever.py

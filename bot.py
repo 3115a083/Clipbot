@@ -3,6 +3,7 @@ import os
 import queue
 import re
 import secrets
+import socket
 import subprocess
 import tempfile
 import threading
@@ -11,6 +12,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
+
+import retriever
 
 users = set()
 pending = {}
@@ -194,51 +197,76 @@ def deliver(uid, mid, out, duration):
             print("Temporärer Telegram-Post konnte nicht gelöscht werden.")
 
 
+def source(folder, url, mid):
+    settings = retriever.config()
+    if settings:
+        target = Path(folder) / "retriever.mp4"
+        try:
+            retriever.validate_target(url)
+            return retriever.download(
+                settings, url, target, lambda message: status(mid, message)
+            )
+        except (
+            retriever.Unavailable,
+            requests.RequestException,
+            socket.gaierror,
+        ) as exc:
+            target.unlink(missing_ok=True)
+            print("Retriever-Fehler", type(exc).__name__)
+            if not settings[2]:
+                raise
+            status(mid, "Retriever nicht verfügbar. Lokaler Download …")
+    return local_download(folder, url)
+
+
+def local_download(folder, url):
+    run(
+        [
+            "yt-dlp",
+            "--ignore-config",
+            "--proxy",
+            "http://gateway:8888",
+            "--no-cache-dir",
+            "--no-playlist",
+            "--playlist-items",
+            "1",
+            "--max-filesize",
+            "350M",
+            "--socket-timeout",
+            "12",
+            "--retries",
+            "1",
+            "--no-progress",
+            "--match-filter",
+            f"!is_live & duration <=? {max_seconds}",
+            "-f",
+            "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b",
+            "--print",
+            "after_move:filepath",
+            "--no-simulate",
+            "--merge-output-format",
+            "mkv",
+            "-o",
+            str(Path(folder) / "source.%(ext)s"),
+            "--",
+            url,
+        ],
+        240,
+    )
+    candidates = [p for p in Path(folder).glob("source.*") if p.name.count(".") == 1]
+    if len(candidates) != 1:
+        raise ValueError()
+    src = candidates[0]
+    if not src.is_file():
+        raise ValueError()
+    return src
+
+
 def process(uid, mid, url):
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder) / "clip.mp4"
         status(mid, "Video wird heruntergeladen …")
-        run(
-            [
-                "yt-dlp",
-                "--ignore-config",
-                "--proxy",
-                "http://gateway:8888",
-                "--no-cache-dir",
-                "--no-playlist",
-                "--playlist-items",
-                "1",
-                "--max-filesize",
-                "350M",
-                "--socket-timeout",
-                "12",
-                "--retries",
-                "1",
-                "--no-progress",
-                "--match-filter",
-                f"!is_live & duration <=? {max_seconds}",
-                "-f",
-                "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b",
-                "--print",
-                "after_move:filepath",
-                "--no-simulate",
-                "--merge-output-format",
-                "mkv",
-                "-o",
-                str(Path(folder) / "source.%(ext)s"),
-                "--",
-                url,
-            ],
-            240,
-        )
-        candidates = [
-            p for p in Path(folder).glob("source.*") if p.name.count(".") == 1
-        ]
-        if len(candidates) != 1:
-            raise ValueError()
-        src = candidates[0]
-        if not src.is_file():
-            raise ValueError()
+        src = source(folder, url, mid)
         status(mid, "Video wird für Telegram vorbereitet …")
         duration = convert(src, out)
         status(mid, "Video wird hochgeladen …")
@@ -347,6 +375,7 @@ def handle(update):
 
 
 if __name__ == "__main__":
+    print("Download-Backend", "retriever" if retriever.config() else "local")
     token = os.environ["BOT_TOKEN"].strip()
     users = {int(x) for x in os.getenv("USERS", "").split(",") if x.strip()}
     stage = int(os.getenv("STAGING_CHAT") or 0)
@@ -354,7 +383,7 @@ if __name__ == "__main__":
         raise SystemExit("Ungültige IDs")
     threading.Thread(target=worker, daemon=True).start()
     offset = 0
-    print("Clipbot 0.1.0-beta", "Freigegebene Nutzer", len(users))
+    print("Clipbot 0.1.1-beta", "Freigegebene Nutzer", len(users))
     while True:
         try:
             for u in api(
