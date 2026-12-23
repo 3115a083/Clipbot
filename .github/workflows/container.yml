@@ -1,0 +1,58 @@
+name: Clipbot
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: clipbot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Validate both deployment options
+        env:
+          BOT_TOKEN: unused-for-validation
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.source.yaml config --quiet
+      - name: Build and test as unprivileged user
+        run: |
+          docker build --pull -t clipbot:test .
+          docker run --rm --read-only --tmpfs /tmp:mode=1777,noexec --network none --cap-drop ALL clipbot:test python integration.py
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.repository == '3115a083/Clipbot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build and test release
+        run: docker build --label org.opencontainers.image.revision="$GITHUB_SHA" -t ghcr.io/3115a083/clipbot:sha-"$GITHUB_SHA" .
+      - name: Publish tested image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          image=ghcr.io/3115a083/clipbot
+          docker push "$image:sha-$GITHUB_SHA"
+          version=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image:sha-$GITHUB_SHA")
+          for tag in "$version" latest; do
+            docker tag "$image:sha-$GITHUB_SHA" "$image:$tag"
+            docker push "$image:$tag"
+          done
+          docker pull "$image:latest"

@@ -1,0 +1,7 @@
+*
+!bot.py
+!test_bot.py
+!Dockerfile
+!gateway.py
+!integration.py
+!requirements.txt

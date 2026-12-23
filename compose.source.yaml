@@ -1,0 +1,35 @@
+x-base: &base
+  image: clipbot-local:0.1.0-beta
+  build: https://github.com/3115a083/Clipbot.git#main
+  pull_policy: build
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+services:
+  gateway:
+    <<: *base
+    command: ["python", "-u", "gateway.py"]
+    networks: [private, internet]
+    mem_limit: 192m
+  clipbot:
+    <<: *base
+    networks: [private]
+    depends_on: [gateway]
+    tmpfs:
+      - /tmp:size=1024m,mode=1777,noexec,nosuid,nodev
+    mem_limit: 2g
+    cpus: 2
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:?Token fehlt}
+      USERS: "${USERS:-}"
+      MAX_SECONDS: "${MAX_SECONDS:-600}"
+      STAGING_CHAT: "${STAGING_CHAT:-}"
+      HTTPS_PROXY: http://gateway:8888
+      HTTP_PROXY: http://gateway:8888
+networks:
+  private:
+    internal: true
+  internet: {}
